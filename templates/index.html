@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>湿度监测系统</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -13,7 +14,7 @@
       color: #222;
     }
     .container {
-      max-width: 820px;
+      max-width: 1000px;
       margin: 0 auto;
     }
     .card {
@@ -22,14 +23,34 @@
       padding: 18px;
       margin-bottom: 16px;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+      transition: all 0.3s ease;
+    }
+    .card.alarm {
+      background: #fff5f5;
+      border: 2px solid #ff4d4f;
+      animation: pulse 1s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0.4); }
+      50% { box-shadow: 0 0 0 10px rgba(255, 77, 79, 0); }
     }
     h1 {
       margin-top: 0;
+      font-size: 28px;
+    }
+    h3 {
+      margin-top: 0;
+      font-size: 18px;
+      color: #333;
     }
     .current-value {
-      font-size: 34px;
+      font-size: 48px;
       font-weight: bold;
       margin: 8px 0;
+      color: #1677ff;
+    }
+    .current-value.alarm {
+      color: #ff4d4f;
     }
     .status {
       font-size: 18px;
@@ -38,55 +59,261 @@
     .status.normal { color: #1b8f4e; }
     .status.dry { color: #d18700; }
     .status.wet { color: #0a75c2; }
+    .status.alarm { color: #ff4d4f; }
     form {
       display: flex;
       gap: 10px;
       flex-wrap: wrap;
       align-items: center;
     }
-    input {
+    input[type="number"] {
       padding: 8px 10px;
       font-size: 16px;
-      width: 180px;
+      width: 120px;
       border: 1px solid #c9ced6;
       border-radius: 8px;
     }
+    input[type="number"]:focus {
+      outline: none;
+      border-color: #1677ff;
+    }
     button {
-      padding: 9px 14px;
+      padding: 9px 18px;
       font-size: 15px;
       border: none;
       border-radius: 8px;
       background: #1677ff;
       color: #fff;
       cursor: pointer;
+      transition: background 0.2s;
     }
     button:hover {
       background: #0f5ed0;
+    }
+    button.secondary {
+      background: #52c41a;
+    }
+    button.secondary:hover {
+      background: #389e0d;
+    }
+    button.danger {
+      background: #ff4d4f;
+    }
+    button.danger:hover {
+      background: #d9363e;
+    }
+    button:disabled {
+      background: #c9ced6;
+      cursor: not-allowed;
     }
     table {
       width: 100%;
       border-collapse: collapse;
     }
     th, td {
-      padding: 8px;
+      padding: 8px 12px;
       border-bottom: 1px solid #eef1f5;
       text-align: left;
+    }
+    th {
+      background: #fafafa;
+      font-weight: 600;
+    }
+    tr:hover {
+      background: #fafafa;
+    }
+    tr.alarm {
+      background: #fff1f0;
+    }
+    tr.alarm td {
+      color: #ff4d4f;
     }
     .msg {
       min-height: 24px;
       color: #d33;
       margin-top: 8px;
     }
+    .msg.success {
+      color: #1b8f4e;
+    }
+    .toggle-switch {
+      position: relative;
+      display: inline-block;
+      width: 50px;
+      height: 26px;
+    }
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: #ccc;
+      transition: .4s;
+      border-radius: 26px;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 20px;
+      width: 20px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: .4s;
+      border-radius: 50%;
+    }
+    input:checked + .slider {
+      background-color: #1677ff;
+    }
+    input:checked + .slider:before {
+      transform: translateX(24px);
+    }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .setting-row:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+    .setting-label {
+      font-weight: 600;
+      min-width: 140px;
+    }
+    .setting-value {
+      flex: 1;
+    }
+    .chart-container {
+      position: relative;
+      height: 300px;
+      width: 100%;
+    }
+    .alarm-badge {
+      display: inline-block;
+      padding: 4px 12px;
+      background: #ff4d4f;
+      color: white;
+      border-radius: 4px;
+      font-size: 14px;
+      margin-left: 10px;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    .config-form {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .config-form label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .config-form input {
+      width: 80px;
+    }
+    .time-range-select {
+      padding: 8px 12px;
+      border: 1px solid #c9ced6;
+      border-radius: 8px;
+      font-size: 14px;
+      background: white;
+      cursor: pointer;
+    }
+    .time-range-select:focus {
+      outline: none;
+      border-color: #1677ff;
+    }
   </style>
 </head>
 <body>
   <div class="container">
-    <div class="card">
-      <h1>湿度监测系统</h1>
+    <div id="currentCard" class="card">
+      <h1>湿度监测系统 <span id="alarmBadge" class="alarm-badge" style="display: none;">⚠️ 告警中</span></h1>
       <div>当前湿度</div>
       <div id="currentHumidity" class="current-value">-- %</div>
       <div id="currentStatus" class="status">状态：--</div>
       <div id="currentTime">更新时间：--</div>
+    </div>
+
+    <div class="card">
+      <h3>自动采集</h3>
+      <div class="setting-row">
+        <span class="setting-label">模拟传感器定时上报</span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="autoModeToggle">
+          <span class="slider"></span>
+        </label>
+        <span id="autoModeStatus" style="color: #666;">已关闭</span>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">上报间隔</span>
+        <select id="intervalSelect" class="time-range-select">
+          <option value="5000">5 秒</option>
+          <option value="10000" selected>10 秒</option>
+          <option value="30000">30 秒</option>
+          <option value="60000">1 分钟</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">湿度范围</span>
+        <div class="config-form">
+          <label>
+            最小值:
+            <input type="number" id="autoMin" min="0" max="100" step="0.1" value="30">
+          </label>
+          <label>
+            最大值:
+            <input type="number" id="autoMax" min="0" max="100" step="0.1" value="70">
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>阈值告警配置</h3>
+      <div class="config-form">
+        <label>
+          下限阈值:
+          <input type="number" id="lowerThreshold" min="0" max="100" step="0.1" value="30">
+          %
+        </label>
+        <label>
+          上限阈值:
+          <input type="number" id="upperThreshold" min="0" max="100" step="0.1" value="60">
+          %
+        </label>
+        <button type="button" id="saveConfigBtn">保存配置</button>
+      </div>
+      <div class="setting-row" style="margin-top: 12px;">
+        <span class="setting-label">声音提醒</span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="soundAlertToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">弹窗提醒</span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="popupAlertToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
     </div>
 
     <div class="card">
@@ -96,6 +323,20 @@
         <button type="submit">提交</button>
       </form>
       <div id="formMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3>湿度趋势图</h3>
+        <select id="chartRange" class="time-range-select">
+          <option value="20">最近 20 条</option>
+          <option value="50" selected>最近 50 条</option>
+          <option value="100">最近 100 条</option>
+        </select>
+      </div>
+      <div class="chart-container">
+        <canvas id="humidityChart"></canvas>
+      </div>
     </div>
 
     <div class="card">
@@ -123,6 +364,25 @@
     const formEl = document.getElementById("humidityForm");
     const inputEl = document.getElementById("humidityInput");
     const msgEl = document.getElementById("formMsg");
+    const currentCardEl = document.getElementById("currentCard");
+    const alarmBadgeEl = document.getElementById("alarmBadge");
+    const autoModeToggleEl = document.getElementById("autoModeToggle");
+    const autoModeStatusEl = document.getElementById("autoModeStatus");
+    const intervalSelectEl = document.getElementById("intervalSelect");
+    const autoMinEl = document.getElementById("autoMin");
+    const autoMaxEl = document.getElementById("autoMax");
+    const lowerThresholdEl = document.getElementById("lowerThreshold");
+    const upperThresholdEl = document.getElementById("upperThreshold");
+    const saveConfigBtnEl = document.getElementById("saveConfigBtn");
+    const soundAlertToggleEl = document.getElementById("soundAlertToggle");
+    const popupAlertToggleEl = document.getElementById("popupAlertToggle");
+    const chartRangeEl = document.getElementById("chartRange");
+
+    let autoModeInterval = null;
+    let humidityChart = null;
+    let isInAlarm = false;
+    let lastAlarmValue = null;
+    let audioContext = null;
 
     function statusClass(status) {
       if (status === "正常") return "normal";
@@ -131,62 +391,359 @@
       return "";
     }
 
-    function renderLatest(latest) {
+    function checkAlarm(value, lower, upper) {
+      return value < lower || value > upper;
+    }
+
+    function playAlertSound() {
+      if (!soundAlertToggleEl.checked) return;
+      
+      try {
+        if (!audioContext) {
+          audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        
+        const oscillator = audioContext.createOscillator();
+        const gainNode = audioContext.createGain();
+        
+        oscillator.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+        
+        oscillator.frequency.value = 800;
+        oscillator.type = "sine";
+        gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+        
+        oscillator.start(audioContext.currentTime);
+        oscillator.stop(audioContext.currentTime + 0.5);
+      } catch (e) {
+        console.log("声音播放失败:", e);
+      }
+    }
+
+    function showAlertPopup(message) {
+      if (!popupAlertToggleEl.checked) return;
+      
+      if (Notification.permission === "granted") {
+        new Notification("湿度告警", {
+          body: message,
+          icon: "⚠️"
+        });
+      } else if (Notification.permission !== "denied") {
+        Notification.requestPermission();
+      }
+    }
+
+    function renderLatest(latest, config) {
       if (!latest) {
         currentHumidityEl.textContent = "-- %";
+        currentHumidityEl.className = "current-value";
         currentStatusEl.textContent = "状态：--";
         currentStatusEl.className = "status";
         currentTimeEl.textContent = "更新时间：--";
+        currentCardEl.classList.remove("alarm");
+        alarmBadgeEl.style.display = "none";
+        isInAlarm = false;
         return;
       }
+
       currentHumidityEl.textContent = `${latest.humidity} %`;
       currentStatusEl.textContent = `状态：${latest.status}`;
       currentStatusEl.className = `status ${statusClass(latest.status)}`;
       currentTimeEl.textContent = `更新时间：${latest.time}`;
+
+      const isAlarm = checkAlarm(latest.humidity, config.lower_threshold, config.upper_threshold);
+      
+      if (isAlarm) {
+        currentHumidityEl.classList.add("alarm");
+        currentStatusEl.classList.add("alarm");
+        currentCardEl.classList.add("alarm");
+        alarmBadgeEl.style.display = "inline-block";
+        
+        if (!isInAlarm || lastAlarmValue !== latest.humidity) {
+          isInAlarm = true;
+          lastAlarmValue = latest.humidity;
+          
+          const alarmType = latest.humidity < config.lower_threshold ? "过低" : "过高";
+          const message = `当前湿度 ${latest.humidity}%，${alarmType}！阈值范围: ${config.lower_threshold}% ~ ${config.upper_threshold}%`;
+          
+          playAlertSound();
+          showAlertPopup(message);
+        }
+      } else {
+        currentHumidityEl.classList.remove("alarm");
+        currentStatusEl.classList.remove("alarm");
+        currentCardEl.classList.remove("alarm");
+        alarmBadgeEl.style.display = "none";
+        isInAlarm = false;
+        lastAlarmValue = null;
+      }
     }
 
-    function renderRecords(records) {
+    function renderRecords(records, config) {
       if (!records || records.length === 0) {
         recordsTableEl.innerHTML = '<tr><td colspan="3">暂无数据</td></tr>';
         return;
       }
-      recordsTableEl.innerHTML = records.slice().reverse().map((item) => `
-        <tr>
-          <td>${item.time}</td>
-          <td>${item.humidity}</td>
-          <td>${item.status}</td>
-        </tr>
-      `).join("");
+      
+      recordsTableEl.innerHTML = records.slice().reverse().slice(0, 20).map((item) => {
+        const isAlarm = checkAlarm(item.humidity, config.lower_threshold, config.upper_threshold);
+        return `
+          <tr${isAlarm ? ' class="alarm"' : ''}>
+            <td>${item.time}</td>
+            <td>${item.humidity}</td>
+            <td>${item.status}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderChart(records) {
+      const range = parseInt(chartRangeEl.value);
+      const chartData = records.slice(-range);
+      
+      if (chartData.length === 0) {
+        return;
+      }
+
+      const labels = chartData.map(item => {
+        const time = item.time.split(" ")[1];
+        return time || item.time;
+      });
+      
+      const data = chartData.map(item => item.humidity);
+
+      if (!humidityChart) {
+        const ctx = document.getElementById("humidityChart").getContext("2d");
+        humidityChart = new Chart(ctx, {
+          type: "line",
+          data: {
+            labels: labels,
+            datasets: [{
+              label: "湿度 (%)",
+              data: data,
+              borderColor: "#1677ff",
+              backgroundColor: "rgba(22, 119, 255, 0.1)",
+              borderWidth: 2,
+              fill: true,
+              tension: 0.4,
+              pointRadius: 3,
+              pointHoverRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                display: false
+              },
+              tooltip: {
+                mode: "index",
+                intersect: false
+              }
+            },
+            scales: {
+              x: {
+                display: true,
+                title: {
+                  display: true,
+                  text: "时间"
+                },
+                grid: {
+                  display: false
+                }
+              },
+              y: {
+                display: true,
+                title: {
+                  display: true,
+                  text: "湿度 (%)"
+                },
+                min: 0,
+                max: 100,
+                suggestedMin: 0,
+                suggestedMax: 100
+              }
+            },
+            interaction: {
+              mode: "nearest",
+              axis: "x",
+              intersect: false
+            }
+          }
+        });
+      } else {
+        humidityChart.data.labels = labels;
+        humidityChart.data.datasets[0].data = data;
+        humidityChart.update();
+      }
+    }
+
+    function updateThresholdInputs(config) {
+      lowerThresholdEl.value = config.lower_threshold;
+      upperThresholdEl.value = config.upper_threshold;
     }
 
     async function refreshData() {
-      const res = await fetch("/api/humidity");
-      const data = await res.json();
-      renderLatest(data.latest);
-      renderRecords(data.records);
+      try {
+        const res = await fetch("/api/humidity");
+        const data = await res.json();
+        renderLatest(data.latest, data.config);
+        renderRecords(data.records, data.config);
+        renderChart(data.records);
+        updateThresholdInputs(data.config);
+      } catch (error) {
+        console.error("刷新数据失败:", error);
+      }
+    }
+
+    async function submitHumidity(value) {
+      try {
+        const res = await fetch("/api/humidity", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ humidity: value })
+        });
+        const data = await res.json();
+        return data;
+      } catch (error) {
+        return { ok: false, message: "网络异常，请稍后再试" };
+      }
+    }
+
+    async function saveConfig(lower, upper) {
+      try {
+        const res = await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lower_threshold: parseFloat(lower),
+            upper_threshold: parseFloat(upper)
+          })
+        });
+        const data = await res.json();
+        return data;
+      } catch (error) {
+        return { ok: false, message: "网络异常，请稍后再试" };
+      }
+    }
+
+    function generateRandomHumidity(min, max) {
+      const value = Math.random() * (max - min) + min;
+      return Math.round(value * 100) / 100;
+    }
+
+    function startAutoMode() {
+      const interval = parseInt(intervalSelectEl.value);
+      const min = parseFloat(autoMinEl.value) || 30;
+      const max = parseFloat(autoMaxEl.value) || 70;
+
+      if (min >= max) {
+        msgEl.textContent = "自动模式最小值必须小于最大值";
+        autoModeToggleEl.checked = false;
+        return;
+      }
+
+      if (autoModeInterval) {
+        clearInterval(autoModeInterval);
+      }
+
+      autoModeStatusEl.textContent = "已开启";
+      autoModeStatusEl.style.color = "#1b8f4e";
+      
+      const autoSubmit = async () => {
+        const humidity = generateRandomHumidity(min, max);
+        const result = await submitHumidity(humidity);
+        if (result.ok) {
+          msgEl.textContent = `自动上报: ${humidity}%`;
+          msgEl.className = "msg success";
+          await refreshData();
+        } else {
+          msgEl.textContent = `自动上报失败: ${result.message}`;
+          msgEl.className = "msg";
+        }
+      };
+
+      autoSubmit();
+      autoModeInterval = setInterval(autoSubmit, interval);
+    }
+
+    function stopAutoMode() {
+      if (autoModeInterval) {
+        clearInterval(autoModeInterval);
+        autoModeInterval = null;
+      }
+      autoModeStatusEl.textContent = "已关闭";
+      autoModeStatusEl.style.color = "#666";
     }
 
     formEl.addEventListener("submit", async (e) => {
       e.preventDefault();
       msgEl.textContent = "";
+      msgEl.className = "msg";
+      
       const humidity = Number(inputEl.value);
-      try {
-        const res = await fetch("/api/humidity", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ humidity })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          msgEl.textContent = data.message || "提交失败";
-          return;
+      const data = await submitHumidity(humidity);
+      
+      if (!data.ok) {
+        msgEl.textContent = data.message || "提交失败";
+        return;
+      }
+      
+      msgEl.textContent = "提交成功";
+      msgEl.className = "msg success";
+      inputEl.value = "";
+      await refreshData();
+    });
+
+    autoModeToggleEl.addEventListener("change", (e) => {
+      if (e.target.checked) {
+        if (Notification.permission === "default") {
+          Notification.requestPermission();
         }
-        inputEl.value = "";
-        await refreshData();
-      } catch (error) {
-        msgEl.textContent = "网络异常，请稍后再试";
+        startAutoMode();
+      } else {
+        stopAutoMode();
       }
     });
+
+    intervalSelectEl.addEventListener("change", () => {
+      if (autoModeToggleEl.checked) {
+        stopAutoMode();
+        startAutoMode();
+      }
+    });
+
+    saveConfigBtnEl.addEventListener("click", async () => {
+      const lower = parseFloat(lowerThresholdEl.value);
+      const upper = parseFloat(upperThresholdEl.value);
+      
+      if (isNaN(lower) || isNaN(upper)) {
+        msgEl.textContent = "请输入有效的阈值";
+        msgEl.className = "msg";
+        return;
+      }
+      
+      if (lower >= upper) {
+        msgEl.textContent = "下限阈值必须小于上限阈值";
+        msgEl.className = "msg";
+        return;
+      }
+      
+      const result = await saveConfig(lower, upper);
+      
+      if (result.ok) {
+        msgEl.textContent = "配置保存成功";
+        msgEl.className = "msg success";
+        await refreshData();
+      } else {
+        msgEl.textContent = result.message || "保存失败";
+        msgEl.className = "msg";
+      }
+    });
+
+    chartRangeEl.addEventListener("change", refreshData);
 
     refreshData();
     setInterval(refreshData, 8000);
