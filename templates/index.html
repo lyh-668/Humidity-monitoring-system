@@ -379,10 +379,25 @@
     const chartRangeEl = document.getElementById("chartRange");
 
     let autoModeInterval = null;
+    let refreshInterval = null;
     let humidityChart = null;
-    let isInAlarm = false;
-    let lastAlarmValue = null;
+    let lastAlarmState = null;
+    let lastAlarmTime = 0;
     let audioContext = null;
+
+    const ALARM_COOLDOWN_MS = 10000;
+    const REFRESH_INTERVAL_MS = 8000;
+
+    function clearTimers() {
+      if (autoModeInterval) {
+        clearInterval(autoModeInterval);
+        autoModeInterval = null;
+      }
+      if (refreshInterval) {
+        clearInterval(refreshInterval);
+        refreshInterval = null;
+      }
+    }
 
     function statusClass(status) {
       if (status === "正常") return "normal";
@@ -393,6 +408,10 @@
 
     function checkAlarm(value, lower, upper) {
       return value < lower || value > upper;
+    }
+
+    function parseTime(timeStr) {
+      return new Date(timeStr.replace(" ", "T")).getTime();
     }
 
     function playAlertSound() {
@@ -443,7 +462,7 @@
         currentTimeEl.textContent = "更新时间：--";
         currentCardEl.classList.remove("alarm");
         alarmBadgeEl.style.display = "none";
-        isInAlarm = false;
+        lastAlarmState = null;
         return;
       }
 
@@ -453,6 +472,8 @@
       currentTimeEl.textContent = `更新时间：${latest.time}`;
 
       const isAlarm = checkAlarm(latest.humidity, config.lower_threshold, config.upper_threshold);
+      const currentAlarmState = isAlarm ? latest.status : "正常";
+      const now = Date.now();
       
       if (isAlarm) {
         currentHumidityEl.classList.add("alarm");
@@ -460,12 +481,20 @@
         currentCardEl.classList.add("alarm");
         alarmBadgeEl.style.display = "inline-block";
         
-        if (!isInAlarm || lastAlarmValue !== latest.humidity) {
-          isInAlarm = true;
-          lastAlarmValue = latest.humidity;
+        if (lastAlarmState === null || lastAlarmState === "正常") {
+          lastAlarmState = currentAlarmState;
+          lastAlarmTime = now;
           
           const alarmType = latest.humidity < config.lower_threshold ? "过低" : "过高";
           const message = `当前湿度 ${latest.humidity}%，${alarmType}！阈值范围: ${config.lower_threshold}% ~ ${config.upper_threshold}%`;
+          
+          playAlertSound();
+          showAlertPopup(message);
+        } else if (lastAlarmState !== "正常" && now - lastAlarmTime > ALARM_COOLDOWN_MS) {
+          lastAlarmTime = now;
+          
+          const alarmType = latest.humidity < config.lower_threshold ? "过低" : "过高";
+          const message = `持续告警：当前湿度 ${latest.humidity}%，${alarmType}！`;
           
           playAlertSound();
           showAlertPopup(message);
@@ -475,8 +504,15 @@
         currentStatusEl.classList.remove("alarm");
         currentCardEl.classList.remove("alarm");
         alarmBadgeEl.style.display = "none";
-        isInAlarm = false;
-        lastAlarmValue = null;
+        
+        if (lastAlarmState !== null && lastAlarmState !== "正常") {
+          const message = `湿度已恢复正常：${latest.humidity}%`;
+          playAlertSound();
+          showAlertPopup(message);
+        }
+        
+        lastAlarmState = "正常";
+        lastAlarmTime = 0;
       }
     }
 
@@ -498,19 +534,23 @@
       }).join("");
     }
 
+    function destroyChart() {
+      if (humidityChart) {
+        humidityChart.destroy();
+        humidityChart = null;
+      }
+    }
+
     function renderChart(records) {
       const range = parseInt(chartRangeEl.value);
       const chartData = records.slice(-range);
       
       if (chartData.length === 0) {
+        destroyChart();
         return;
       }
 
-      const labels = chartData.map(item => {
-        const time = item.time.split(" ")[1];
-        return time || item.time;
-      });
-      
+      const labels = chartData.map(item => item.time);
       const data = chartData.map(item => item.humidity);
 
       if (!humidityChart) {
@@ -552,6 +592,12 @@
                 },
                 grid: {
                   display: false
+                },
+                ticks: {
+                  maxRotation: 45,
+                  minRotation: 45,
+                  autoSkip: true,
+                  maxTicksLimit: 10
                 }
               },
               y: {
@@ -576,13 +622,63 @@
       } else {
         humidityChart.data.labels = labels;
         humidityChart.data.datasets[0].data = data;
-        humidityChart.update();
+        humidityChart.update("none");
       }
     }
 
     function updateThresholdInputs(config) {
       lowerThresholdEl.value = config.lower_threshold;
       upperThresholdEl.value = config.upper_threshold;
+    }
+
+    function validateThresholds(lower, upper) {
+      const lowerNum = parseFloat(lower);
+      const upperNum = parseFloat(upper);
+
+      if (isNaN(lowerNum) || isNaN(upperNum)) {
+        return { valid: false, message: "请输入有效的数字" };
+      }
+
+      if (lowerNum < 0 || lowerNum > 100) {
+        return { valid: false, message: "下限阈值必须在 0~100 之间" };
+      }
+
+      if (upperNum < 0 || upperNum > 100) {
+        return { valid: false, message: "上限阈值必须在 0~100 之间" };
+      }
+
+      if (lowerNum >= upperNum) {
+        return { valid: false, message: "下限阈值必须小于上限阈值" };
+      }
+
+      if (upperNum - lowerNum < 1) {
+        return { valid: false, message: "阈值范围至少相差 1%" };
+      }
+
+      return { valid: true, lower: lowerNum, upper: upperNum };
+    }
+
+    function validateAutoRange(min, max) {
+      const minNum = parseFloat(min);
+      const maxNum = parseFloat(max);
+
+      if (isNaN(minNum) || isNaN(maxNum)) {
+        return { valid: false, message: "请输入有效的数字" };
+      }
+
+      if (minNum < 0 || minNum > 100) {
+        return { valid: false, message: "最小值必须在 0~100 之间" };
+      }
+
+      if (maxNum < 0 || maxNum > 100) {
+        return { valid: false, message: "最大值必须在 0~100 之间" };
+      }
+
+      if (minNum >= maxNum) {
+        return { valid: false, message: "最小值必须小于最大值" };
+      }
+
+      return { valid: true, min: minNum, max: maxNum };
     }
 
     async function refreshData() {
@@ -636,17 +732,21 @@
 
     function startAutoMode() {
       const interval = parseInt(intervalSelectEl.value);
-      const min = parseFloat(autoMinEl.value) || 30;
-      const max = parseFloat(autoMaxEl.value) || 70;
+      const rangeValidation = validateAutoRange(autoMinEl.value, autoMaxEl.value);
 
-      if (min >= max) {
-        msgEl.textContent = "自动模式最小值必须小于最大值";
+      if (!rangeValidation.valid) {
+        msgEl.textContent = rangeValidation.message;
+        msgEl.className = "msg";
         autoModeToggleEl.checked = false;
         return;
       }
 
+      const min = rangeValidation.min;
+      const max = rangeValidation.max;
+
       if (autoModeInterval) {
         clearInterval(autoModeInterval);
+        autoModeInterval = null;
       }
 
       autoModeStatusEl.textContent = "已开启";
@@ -716,26 +816,20 @@
     });
 
     saveConfigBtnEl.addEventListener("click", async () => {
-      const lower = parseFloat(lowerThresholdEl.value);
-      const upper = parseFloat(upperThresholdEl.value);
+      const validation = validateThresholds(lowerThresholdEl.value, upperThresholdEl.value);
       
-      if (isNaN(lower) || isNaN(upper)) {
-        msgEl.textContent = "请输入有效的阈值";
+      if (!validation.valid) {
+        msgEl.textContent = validation.message;
         msgEl.className = "msg";
         return;
       }
       
-      if (lower >= upper) {
-        msgEl.textContent = "下限阈值必须小于上限阈值";
-        msgEl.className = "msg";
-        return;
-      }
-      
-      const result = await saveConfig(lower, upper);
+      const result = await saveConfig(validation.lower, validation.upper);
       
       if (result.ok) {
         msgEl.textContent = "配置保存成功";
         msgEl.className = "msg success";
+        lastAlarmState = null;
         await refreshData();
       } else {
         msgEl.textContent = result.message || "保存失败";
@@ -743,10 +837,19 @@
       }
     });
 
-    chartRangeEl.addEventListener("change", refreshData);
+    chartRangeEl.addEventListener("change", () => {
+      destroyChart();
+      refreshData();
+    });
 
+    window.addEventListener("beforeunload", () => {
+      clearTimers();
+      destroyChart();
+    });
+
+    clearTimers();
     refreshData();
-    setInterval(refreshData, 8000);
+    refreshInterval = setInterval(refreshData, REFRESH_INTERVAL_MS);
   </script>
 </body>
 </html>
