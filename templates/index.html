@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>湿度监测系统</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f7fb;
+      margin: 0;
+      padding: 24px;
+      color: #222;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+    }
+    h1 {
+      margin-top: 0;
+    }
+    .current-value {
+      font-size: 34px;
+      font-weight: bold;
+      margin: 8px 0;
+    }
+    .status {
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .status.normal { color: #1b8f4e; }
+    .status.dry { color: #d18700; }
+    .status.wet { color: #0a75c2; }
+    form {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    input {
+      padding: 8px 10px;
+      font-size: 16px;
+      width: 180px;
+      border: 1px solid #c9ced6;
+      border-radius: 8px;
+    }
+    button {
+      padding: 9px 14px;
+      font-size: 15px;
+      border: none;
+      border-radius: 8px;
+      background: #1677ff;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #0f5ed0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th, td {
+      padding: 8px;
+      border-bottom: 1px solid #eef1f5;
+      text-align: left;
+    }
+    .msg {
+      min-height: 24px;
+      color: #d33;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>湿度监测系统</h1>
+      <div>当前湿度</div>
+      <div id="currentHumidity" class="current-value">-- %</div>
+      <div id="currentStatus" class="status">状态：--</div>
+      <div id="currentTime">更新时间：--</div>
+    </div>
+
+    <div class="card">
+      <h3>录入湿度数据</h3>
+      <form id="humidityForm">
+        <input id="humidityInput" type="number" min="0" max="100" step="0.01" placeholder="输入湿度值(0~100)" required>
+        <button type="submit">提交</button>
+      </form>
+      <div id="formMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h3>最近记录（最多20条）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>湿度(%)</th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody id="recordsTable">
+          <tr><td colspan="3">暂无数据</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const currentHumidityEl = document.getElementById("currentHumidity");
+    const currentStatusEl = document.getElementById("currentStatus");
+    const currentTimeEl = document.getElementById("currentTime");
+    const recordsTableEl = document.getElementById("recordsTable");
+    const formEl = document.getElementById("humidityForm");
+    const inputEl = document.getElementById("humidityInput");
+    const msgEl = document.getElementById("formMsg");
+
+    function statusClass(status) {
+      if (status === "正常") return "normal";
+      if (status === "偏干") return "dry";
+      if (status === "偏湿") return "wet";
+      return "";
+    }
+
+    function renderLatest(latest) {
+      if (!latest) {
+        currentHumidityEl.textContent = "-- %";
+        currentStatusEl.textContent = "状态：--";
+        currentStatusEl.className = "status";
+        currentTimeEl.textContent = "更新时间：--";
+        return;
+      }
+      currentHumidityEl.textContent = `${latest.humidity} %`;
+      currentStatusEl.textContent = `状态：${latest.status}`;
+      currentStatusEl.className = `status ${statusClass(latest.status)}`;
+      currentTimeEl.textContent = `更新时间：${latest.time}`;
+    }
+
+    function renderRecords(records) {
+      if (!records || records.length === 0) {
+        recordsTableEl.innerHTML = '<tr><td colspan="3">暂无数据</td></tr>';
+        return;
+      }
+      recordsTableEl.innerHTML = records.slice().reverse().map((item) => `
+        <tr>
+          <td>${item.time}</td>
+          <td>${item.humidity}</td>
+          <td>${item.status}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function refreshData() {
+      const res = await fetch("/api/humidity");
+      const data = await res.json();
+      renderLatest(data.latest);
+      renderRecords(data.records);
+    }
+
+    formEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      msgEl.textContent = "";
+      const humidity = Number(inputEl.value);
+      try {
+        const res = await fetch("/api/humidity", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ humidity })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msgEl.textContent = data.message || "提交失败";
+          return;
+        }
+        inputEl.value = "";
+        await refreshData();
+      } catch (error) {
+        msgEl.textContent = "网络异常，请稍后再试";
+      }
+    });
+
+    refreshData();
+    setInterval(refreshData, 8000);
+  </script>
+</body>
+</html>
